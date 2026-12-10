@@ -1,0 +1,21 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "rooms": {
+      "$room": {
+        ".read": "$room.length >= 24",
+        "$col": {
+          "$id": {
+            ".write": "$room.length >= 24 && newData.exists() && ($col === 'recipes' || $col === 'cooks' || $col === 'ticks' || $col === 'prices' || $col === 'extras' || $col === 'settings')",
+            ".validate": "newData.hasChild('t') && (newData.hasChild('v') || newData.hasChild('d')) && (!data.exists() || newData.child('t').val() >= data.child('t').val())",
+            "t": { ".validate": "newData.isNumber() && newData.val() <= now + 86400000" },
+            "v": { ".validate": "newData.isString() && newData.val().length < 20000" },
+            "d": { ".validate": "newData.val() === true" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}

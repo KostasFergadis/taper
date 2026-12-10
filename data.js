@@ -133,7 +133,3 @@ window.RECIPES = [
 ];
 for (const r of RECIPES) r.ing = Object.entries(r.ing).map(([p, q]) => ({ p, q }));
 
-// Το πρώτο πλάνο, για όποιον ανοίγει το app μέσα σε αυτή την εβδομάδα.
-window.STARTER = { from: "2026-12-10", to: "2026-12-16", cooks: {
-  "w1-main-1": { date: "2026-12-10", slot: "main", r: "penes-cottage", serv: 4 }, "w1-main-2": { date: "2026-12-12", slot: "main", r: "burrito-bowl", serv: 4 }, "w1-main-3": { date: "2026-12-14", slot: "main", r: "fakes", serv: 6 },
-  "w1-light-1": { date: "2026-12-10", slot: "light", r: "omeleta-cottage", serv: 2 }, "w1-light-2": { date: "2026-12-11", slot: "light", r: "revithosalata", serv: 4 }, "w1-light-3": { date: "2026-12-13", slot: "light", r: "tost-cottage", serv: 2 }, "w1-light-4": { date: "2026-12-14", slot: "light", r: "makaronosalata-tono", serv: 4 }, "w1-light-5": { date: "2026-12-16", slot: "light", r: "strapatsada", serv: 2 } } };

@@ -26,12 +26,12 @@ let mode = "wait", db = null, sample = null, slow = false;
 const KEY = "taper-v1", queue = {};
 const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch {} };
 const isObj = o => !!o && typeof o === "object" && !Array.isArray(o);
-function load(s) { for (const c of COLS) { st[c] = {}; if (isObj(s?.[c])) for (const [id, v] of Object.entries(s[c])) if (isObj(v)) st[c][id] = c === "cooks" ? { ...v, serv: clamp(num(v.serv, 2), 1, 20) } : v; } }
+function load(s) { for (const c of COLS) { st[c] = {}; if (isObj(s?.[c])) for (const [id, v] of Object.entries(s[c])) if (isObj(v)) st[c][id] = tidy(c, v); } }
 function put(col, id, val) { // val null = διαγραφή
   if (mode === "wait") { toast("Φορτώνει ακόμα. Δοκίμασε σε λίγο."); return false; }
   const old = st[col][id];
   if (val) st[col][id] = val; else delete st[col][id];
-  if (mode === "local") { persist(); return true; }
+  if (mode === "local") { persist(); sync?.touch(col, id); return true; }
   const k = col + "/" + id;
   queue[k] = (queue[k] || Promise.resolve()).then(() => val ? db.doc(k).set(val) : db.doc(k).delete()).catch(() => {
     if (old) st[col][id] = old; else delete st[col][id];
@@ -39,8 +39,21 @@ function put(col, id, val) { // val null = διαγραφή
   });
   return true;
 }
+const tidy = (c, v) => c === "cooks" ? { ...v, serv: clamp(num(v.serv, 2), 1, 20) } : v;
+const sync = window.claude ? null : window.makeSync?.({
+  cols: COLS, get: (c, id) => st[c][id], apply: (c, id, v) => { if (v) st[c][id] = tidy(c, v); else delete st[c][id]; },
+  changed: () => { persist(); calm(); refreshSheet(); }, status: () => { const p = $("#syncline"); if (p) p.textContent = syncText(); }
+}) || null;
+// Αλλαγή από το άλλο κινητό: δεν ξαναζωγραφίζει όσο γράφεις.
+let later = 0;
+const calm = () => {
+  clearTimeout(later);
+  if (document.activeElement?.matches("#main input:not([type=checkbox]), #main textarea, #main select")) { later = setTimeout(calm, 700); return; }
+  const y = scrollY, typed = $("#addx input")?.value; render(); if (typed && $("#addx input")) $("#addx input").value = typed; scrollTo(0, y);
+};
+const syncText = () => { const n = sync.left, w = n ? ` ${n === 1 ? "Μία αλλαγή περιμένει" : n + " αλλαγές περιμένουν"} να φύγει.`.replace("περιμένουν να φύγει", "περιμένουν να φύγουν") : ""; return sync.state === "on" ? n ? "Στέλνω τις αλλαγές…" : "Συνδεδεμένο. Ό,τι αλλάζει ο ένας το βλέπει και ο άλλος." : sync.state === "denied" ? "Η βάση δεν δέχεται τις αλλαγές. Έλεγξε τους κανόνες της στο Firebase." + w : "Ψάχνω σύνδεση." + (w || " Μπορείς να συνεχίσεις κανονικά."); };
 async function connect() {
-  const local = () => { mode = "local"; try { const raw = localStorage.getItem(KEY); if (raw) load(JSON.parse(raw)); else if (today() >= STARTER.from && today() <= STARTER.to) load({ cooks: STARTER.cooks }); } catch {} render(); };
+  const local = () => { mode = "local"; try { const raw = localStorage.getItem(KEY); if (raw) load(JSON.parse(raw)); else if (today() >= STARTER.from && today() <= STARTER.to) load({ cooks: STARTER.cooks }); } catch {} render(); sync?.start(); };
   if (!window.claude?.use) return local();
   const timer = setTimeout(() => { if (mode === "wait") { slow = true; render(); } }, 10000);
   claude.use("sample").then(s => { sample = s; if (tab === "recipes") render(); }).catch(() => {});
@@ -57,9 +70,15 @@ async function connect() {
 // ---------- μοντέλο ----------
 const set = () => { const s = st.settings.main || {}; return { shopDay: clamp(num(s.shopDay, 4), 0, 6), cookDays: Array.isArray(s.cookDays) && s.cookDays.length ? s.cookDays : [4, 6, 1], people: clamp(num(s.people, 2), 1, 8) }; };
 const clean = r => ({ ...r, prep: num(r.prep), cook: num(r.cook), diff: clamp(Math.round(num(r.diff, 1)), 1, 3), serv: clamp(num(r.serv, 2), 1, 20), keep: clamp(num(r.keep, 1), 1, 7), ing: Array.isArray(r.ing) ? r.ing.filter(i => i && typeof i === "object") : [], steps: Array.isArray(r.steps) ? r.steps : [] });
+const LEG = ["lentils", "chickpea", "kidney", "beans", "redlentil", "blackeye"], SEA = ["tuna", "fish", "shrimp"], YOG = ["yogurt", "yogurt1k"];
+const tagsOf = r => { // βγαίνουν από τα υλικά, ώστε να ισχύουν και όταν αλλάζει η συνταγή
+  const has = (...k) => r.ing.some(i => k.includes(i.p)), q = (...k) => r.ing.reduce((a, i) => a + (k.includes(i.p) ? num(i.q) : 0), 0) / r.serv;
+  return [[r.slot === "snack", r.kind || "Έξτρα"], [has("chicken", "thigh"), "Κοτόπουλο"], [has("penne", "pennew", "spag", "orzo", "noodles"), "Ζυμαρικά"], [q("egg") >= .5, "Αυγά"], [has("cottage"), "Cottage"], [q(...YOG) >= 50, "Γιαούρτι"], [q("garlic") >= 1, "Σκόρδο"], [has(...LEG), "Όσπρια"], [has("mince", "beef"), "Κιμάς"], [has("pork"), "Χοιρινό"], [has(...SEA), "Ψάρι"], [r.art === "salad", "Σαλάτα"], [r.ing.length > 0 && r.ing.every(i => PRODUCTS[i.p] && PRODUCTS[i.p].aisle !== "meat" && i.p !== "stock" && !SEA.includes(i.p)), "Χωρίς κρέας"]].filter(x => x[0]).map(x => x[1]);
+};
+const family = r => ["Κοτόπουλο", "Ψάρι", "Χοιρινό", "Κιμάς", "Όσπρια", "Cottage", "Αυγά"].find(t => r.tags.includes(t)) || "Λαχανικά";
 const recipes = () => {
   const own = Object.fromEntries(Object.entries(st.recipes).map(([id, r]) => [id, clean(r)])), base = new Set(RECIPES.map(r => r.id));
-  return [...RECIPES.map(r => own[r.id] ? { ...r, ...own[r.id], id: r.id, edited: true } : r), ...Object.entries(own).filter(([id]) => !base.has(id)).map(([id, r]) => ({ ...r, id, custom: true }))];
+  return [...RECIPES.map(r => own[r.id] ? { ...r, ...own[r.id], id: r.id, edited: true } : r), ...Object.entries(own).filter(([id]) => !base.has(id)).map(([id, r]) => ({ ...r, id, custom: true }))].map(r => ({ ...r, tags: tagsOf(r) }));
 };
 const rec = id => recipes().find(r => r.id === id);
 const price = p => num(st.prices[p.id]?.price, p.price);
@@ -93,9 +112,12 @@ function segs(slot, from) {
   }).filter(s => s.row < 7 && s.end > 0);
 }
 
+const snacks = from => cooksOf("snack").map(c => ({ c, r: rec(c.r) })).filter(x => x.c.date < plus(from, 7) && plus(x.c.date, x.r.keep) > from);
+
 // ---------- εικόνες ----------
-const PAL = { pasta: ["#ffb3cf", "#f0649a"], drum: ["#ffb03a", "#e0631b"], soup: ["#a9d977", "#4c9a3c"], bowl: ["#8fd0ff", "#2f86d8"], patty: ["#ff9a82", "#e2442a"], egg: ["#ffe15c", "#f2a516"], salad: ["#b9e6a0", "#5aa94a"], toast: ["#ffd0a0", "#e58a3c"], wrap: ["#d9c0ff", "#8d5fd6"] };
-const artKey = r => PAL[r.art] ? r.art : "bowl";
+const PAL = { pasta: ["#ffb3cf", "#f0649a"], drum: ["#ffb03a", "#e0631b"], soup: ["#a9d977", "#4c9a3c"], bowl: ["#8fd0ff", "#2f86d8"], patty: ["#ff9a82", "#e2442a"], egg: ["#ffe15c", "#f2a516"], salad: ["#b9e6a0", "#5aa94a"], toast: ["#ffd0a0", "#e58a3c"], wrap: ["#d9c0ff", "#8d5fd6"],
+  tray: ["#ffc08a", "#d9541e"], fish: ["#9fe0e6", "#1f8fa3"], pot: ["#f5d06a", "#b8801a"], pizza: ["#ffab94", "#cf3a22"], potato: ["#f1d3a2", "#a8703a"], jar: ["#c9d6ff", "#5b74d6"], pancake: ["#ffdf94", "#d98a1e"], muffin: ["#d3e88c", "#7f9f22"], cake: ["#ffc4d6", "#d94f7c"], cup: ["#e3c9f5", "#9256b8"], bar: ["#e6c5a8", "#8a5530"], garlic: ["#f3e3c0", "#c49a3a"] };
+const artKey = r => Object.hasOwn(PAL, r.art) ? r.art : "bowl";
 const col = r => { const [c, l] = PAL[artKey(r)]; return `--c:${c};--lid:${l}`; };
 const bowl = c => `<path d="M8 50h84c0 24-18 38-42 38S8 74 8 50z" fill="${c}"/><path d="M8 50h84c0 4-.6 8-1.700 11H9.700C8.600 58 8 54 8 50z" fill="#fff" opacity=".3"/>`;
 const ART = {
@@ -107,7 +129,19 @@ const ART = {
   egg: `<path d="M22 36c8-20 34-24 46-12 8 8 22 10 22 28S72 84 52 82 12 78 10 60c-1-10 8-14 12-24z" fill="#fff"/><circle cx="50" cy="52" r="17" fill="#ff9f1c"/><path d="M40 48c2-5 7-7 11-7" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/>`,
   salad: `<path d="M10 50c0-18 14-26 24-18 4-16 24-18 30-2 14-6 26 6 26 20z" fill="#3f9142"/><path d="M24 50c2-10 10-14 18-10M60 48c0-8 6-12 14-10" stroke="#a9e07e" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="36" cy="42" r="9" fill="#e2442a"/><path d="M52 50c-2-12 4-18 10-18s12 6 10 18z" fill="#fff"/><circle cx="62" cy="44" r="6" fill="#ff9f1c"/>` + bowl("#ff6a4d"),
   toast: `<path d="M16 38c-8-14 8-24 34-24s42 10 34 24v40a8 8 0 0 1-8 8H24a8 8 0 0 1-8-8z" fill="#a85a22"/><path d="M24 38c-6-10 6-17 26-17s32 7 26 17v36a5 5 0 0 1-5 5H29a5 5 0 0 1-5-5z" fill="#fff"/><ellipse cx="50" cy="52" rx="19" ry="15" fill="#fff3c2"/><circle cx="50" cy="52" r="9" fill="#ff9f1c"/>`,
-  wrap: `<path d="M30 24c10-10 32-10 42 0l-4 16H34z" fill="#3f9142"/><circle cx="44" cy="24" r="8" fill="#e2442a"/><path d="M52 14h16l2 18H52z" fill="#c8662a"/><path d="M26 30c14 8 36 8 50 0L62 86a6 6 0 0 1-6 4H46a6 6 0 0 1-6-4z" fill="#ffe3b0"/><path d="M76 30 48 90h8a6 6 0 0 0 6-4z" fill="#eebd74"/>`
+  wrap: `<path d="M30 24c10-10 32-10 42 0l-4 16H34z" fill="#3f9142"/><circle cx="44" cy="24" r="8" fill="#e2442a"/><path d="M52 14h16l2 18H52z" fill="#c8662a"/><path d="M26 30c14 8 36 8 50 0L62 86a6 6 0 0 1-6 4H46a6 6 0 0 1-6-4z" fill="#ffe3b0"/><path d="M76 30 48 90h8a6 6 0 0 0 6-4z" fill="#eebd74"/>`,
+  tray: `<rect x="6" y="30" width="88" height="50" rx="12" fill="#2c1338"/><rect x="13" y="36" width="74" height="38" rx="7" fill="#e2442a"/><g stroke="#3f9142" stroke-width="3" fill="#d9f0a8"><circle cx="28" cy="48" r="8"/><circle cx="72" cy="61" r="8"/></g><g stroke="#5b2a78" stroke-width="3" fill="#f3e6d0"><circle cx="50" cy="46" r="8"/><circle cx="33" cy="64" r="7"/></g><path d="m62 41 15-2 2 11-14 2zM46 58l12-2 2 10-12 2z" fill="#fff"/>`,
+  fish: `<ellipse cx="50" cy="70" rx="46" ry="16" fill="#fff"/><path d="M14 50c12-22 44-24 60-4l16-14c2 12 2 24 0 34L74 54c-16 20-48 18-60-4z" fill="#f08a3c"/><path d="M40 36c6 8 6 22 0 30M54 36c5 8 5 20 0 28" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round"/><circle cx="26" cy="46" r="4" fill="#2c1338"/><path d="M58 78a14 14 0 0 1 28 0z" fill="#ffe15c" stroke="#e0a81e" stroke-width="3"/>`,
+  pot: `<path d="M18 42c4-16 18-18 26-10 6-14 26-12 28 2 8-2 12 4 12 10z" fill="#ffe08a"/><path d="M34 42c0-10 8-14 16-12s10 8 8 14z" fill="#a8582c"/><path d="M62 42c2-8 10-10 16-6l2 8z" fill="#ff9f1c"/><rect x="2" y="50" width="96" height="10" rx="5" fill="#8f2413"/><path d="M12 42h76v32a14 14 0 0 1-14 14H26a14 14 0 0 1-14-14z" fill="#e2442a"/><path d="M12 42h76v8H12z" fill="#fff" opacity=".35"/>`,
+  pizza: `<circle cx="50" cy="52" r="40" fill="#c9792e"/><circle cx="50" cy="52" r="33" fill="#ffd257"/><g fill="#e2442a"><circle cx="38" cy="38" r="7"/><circle cx="66" cy="50" r="7"/><circle cx="42" cy="68" r="7"/></g><g fill="#fff"><path d="M54 32c0-8 14-8 14 0l-4 1v6h-6v-6zM24 54c0-8 14-8 14 0l-4 1v6h-6v-6z"/></g><path d="m56 66 10 4M50 48l6 6" stroke="#3f9142" stroke-width="5" stroke-linecap="round"/>`,
+  potato: `<path d="M8 58c0-22 18-32 42-32s42 10 42 32-18 28-42 28S8 80 8 58z" fill="#a8703a"/><path d="M20 50c6-12 54-12 60 0 2 12-12 20-30 20s-32-8-30-20z" fill="#ffe9a8"/><path d="M34 44c4-10 28-10 32 0 2 8-8 12-16 12s-18-4-16-12z" fill="#fff"/><g fill="#a82a1a"><circle cx="30" cy="54" r="4"/><circle cx="68" cy="56" r="4"/><circle cx="54" cy="61" r="4"/></g><path d="m42 42 6 5M54 40l-3 6" stroke="#3f9142" stroke-width="4" stroke-linecap="round"/>`,
+  jar: `<path d="M24 28h52v50a12 12 0 0 1-12 12H36a12 12 0 0 1-12-12z" fill="#fff"/><path d="M24 62h52v16a12 12 0 0 1-12 12H36a12 12 0 0 1-12-12z" fill="#e8c48e"/><path d="M24 50h52v12H24z" fill="#f0649a"/><g fill="#b98a4a"><circle cx="36" cy="72" r="3"/><circle cx="50" cy="78" r="3"/><circle cx="62" cy="70" r="3"/></g><circle cx="40" cy="26" r="11" fill="#ffe99a" stroke="#e6b93a" stroke-width="3"/><circle cx="60" cy="26" r="11" fill="#ffe99a" stroke="#e6b93a" stroke-width="3"/><path d="M20 32h60v9H20z" fill="#2c1338"/>`,
+  pancake: `<ellipse cx="50" cy="78" rx="46" ry="12" fill="#fff"/><g stroke="#b5651d" stroke-width="3" fill="#f2b35a"><rect x="16" y="64" width="68" height="14" rx="7"/><rect x="18" y="51" width="64" height="14" rx="7"/><rect x="16" y="38" width="68" height="14" rx="7"/></g><path d="M30 38c2-10 38-10 40 0 0 6-6 4-8 10s-8 4-9-2-10 0-14-3-9 1-9-5z" fill="#fff"/><path d="M42 22c4-5 14-5 18 0 0 9-6 14-9 15-3-1-9-6-9-15z" fill="#e2442a"/><path d="M44 21c4 3 10 3 14 0l-7-6z" fill="#3f9142"/>`,
+  muffin: `<path d="M22 50h56l-8 36a5 5 0 0 1-5 4H35a5 5 0 0 1-5-4z" fill="#fff"/><path d="m36 54 4 34M50 54v34M64 54l-4 34" stroke="#d9cfe0" stroke-width="4"/><path d="M14 46c0-10 8-12 12-14 4-14 44-14 48 0 4 2 12 4 12 14 0 8-8 10-14 10H28c-6 0-14-2-14-10z" fill="#f2b93a"/><path d="m34 36 9 4M56 30l8 6M50 46l9-2" stroke="#3f9142" stroke-width="5" stroke-linecap="round"/><path d="m26 44 9-1 1 7-9 1zM66 42l9 1-1 7-9-1z" fill="#fff"/>`,
+  cake: `<path d="M8 46 78 24c10 4 14 12 14 22z" fill="#fff"/><path d="M8 46h84v28H8z" fill="#fff3d6"/><path d="M8 74h84v10H8z" fill="#b5723a"/><path d="M8 46 78 24c10 4 14 12 14 22 0 10-8 12-9 4-2-6-8-4-9 3-1 9-10 9-11 0-1-6-7-6-8 0-2 7-10 5-10-2s-8-4-10-1-8 2-9-2z" fill="#e0355f"/><path d="M50 18c5-6 16-6 20 0 0 10-6 15-10 17-4-2-10-7-10-17z" fill="#ff5a4a"/><path d="M52 17c5 4 11 4 16 0l-8-8z" fill="#3f9142"/>`,
+  cup: `<path d="M24 36c-2-16 14-14 18-22 8 2 10 8 8 12 12-4 26 0 26 10z" fill="#fff"/><path d="M18 36h64l-10 36a8 8 0 0 1-8 6H36a8 8 0 0 1-8-6z" fill="#6b3a22"/><path d="M18 36h64l-3 11H21z" fill="#fff"/><path d="M46 78h8v8h-8zM32 85h36v6H32z" fill="#fff"/><circle cx="62" cy="26" r="6" fill="#e2442a"/>`,
+  bar: `<g transform="rotate(-14 50 50)"><rect x="10" y="24" width="80" height="24" rx="6" fill="#c98a45"/><rect x="10" y="42" width="80" height="8" rx="4" fill="#4a2412"/><rect x="10" y="56" width="80" height="24" rx="6" fill="#c98a45"/><rect x="10" y="74" width="80" height="8" rx="4" fill="#4a2412"/><g fill="#ffe3b0"><circle cx="24" cy="33" r="4"/><circle cx="42" cy="36" r="4"/><circle cx="62" cy="31" r="4"/><circle cx="78" cy="37" r="4"/><circle cx="32" cy="65" r="4"/><circle cx="54" cy="68" r="4"/><circle cx="74" cy="64" r="4"/></g></g>`,
+  garlic: `<g transform="rotate(-20 50 56)"><rect x="4" y="44" width="92" height="34" rx="17" fill="#b5651d"/><rect x="9" y="42" width="82" height="27" rx="13" fill="#ffe08a"/><path d="m24 50 7 4M44 60l7-4M62 50l7 5M78 58l-5 4" stroke="#3f9142" stroke-width="4" stroke-linecap="round"/></g><path d="M68 10c2 8 4 10 10 14 10 7 8 22-10 22s-20-15-10-22c6-4 8-6 10-14z" fill="#fff"/><path d="M68 22c-5 7-5 17 0 24M68 22c5 7 5 17 0 24" stroke="#c9b3d6" stroke-width="3" fill="none"/>`
 };
 const art = r => `<svg class="art" viewBox="0 0 100 100" aria-hidden="true">${ART[artKey(r)]}</svg>`;
 
@@ -119,6 +153,22 @@ const instNote = () => window.claude || installed || !ios || hideInst ? "" : `<d
 const CODE = "TAPER1.";
 const pack = () => { const b = new TextEncoder().encode(JSON.stringify(st)); let t = ""; b.forEach(x => t += String.fromCharCode(x)); return CODE + btoa(t); };
 function unpack(t) { const m = String(t).replace(/\s+/g, "").match(/TAPER1\.([A-Za-z0-9+/=]+)/); if (!m) return null; try { const s = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(m[1]), c => c.charCodeAt(0)))); return isObj(s) && isObj(s.cooks) ? s : null; } catch { return null; } }
+function linkSheet() {
+  view = { t: "link" };
+  sheet(top("Κοινό πλάνο") + `<form class="body" id="lf"><p>Τα δύο κινητά βλέπουν το ίδιο πλάνο, τις ίδιες συνταγές και την ίδια λίστα.</p><label class="f">Κωδικός ή διεύθυνση βάσης<textarea name="t" rows="4" placeholder="Επικόλλησε εδώ" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></label><p style="font-size:14px;color:var(--soft);margin-top:8px">Στο πρώτο κινητό βάλε τη διεύθυνση της βάσης από το Firebase. Στο δεύτερο βάλε το μήνυμα που θα στείλει το πρώτο: το πλάνο του θα πάρει τη θέση του δικού σου, και οι συνταγές που έγραψες εδώ θα μείνουν.</p><div class="acts"><button class="b p w">Σύνδεση</button></div></form>`, true);
+}
+async function doLink(f) {
+  const l = sync.read(f.elements.t.value); if (!l) return toast("Δεν βρήκα κωδικό εκεί. Αντίγραψε ολόκληρο το μήνυμα.");
+  const b = f.querySelector(".b.p"); if (b.disabled) return; b.disabled = true; b.textContent = "Συνδέω…";
+  const old = structuredClone(st);
+  try {
+    await sync.link(l, () => { st.settings.main ??= set(); return COLS.flatMap(c => Object.keys(st[c]).map(id => c + "/" + id)); },
+      () => { const own = { ...st.recipes }; load({ recipes: own }); return Object.keys(own).map(id => "recipes/" + id); });
+    persist(); off = 0; render(); settings();
+    l.fresh ? toast("Έτοιμο. Στείλε τώρα τον κωδικό στο άλλο κινητό.") : toast("Τα κινητά συνδέθηκαν.", () => { sync.stop(); load(old); persist(); sh.close(); render(); });
+  } catch (e) { b.disabled = false; b.textContent = "Σύνδεση"; toast({ rules: "Η βάση δεν δίνει πρόσβαση. Έλεγξε τους κανόνες της στο Firebase.", empty: "Δεν υπάρχει κοινό πλάνο με αυτόν τον κωδικό." }[e.message] || "Δεν απάντησε η βάση. Έλεγξε τη σύνδεση και τη διεύθυνση."); }
+}
+const sendText = async text => { try { if (navigator.share) return await navigator.share({ text }); } catch (e) { if (e?.name === "AbortError") return; } try { await navigator.clipboard.writeText(text); toast("Αντιγράφηκε. Στείλ' το με μήνυμα."); } catch { toast("Δεν αντιγράφηκε. Δοκίμασε ξανά."); } };
 function shareSheet() {
   view = { t: "share" };
   sheet(top("Στείλε το πλάνο") + `<form class="body" id="inf"><p>Στέλνει πλάνο, συνταγές που αλλάξατε, τιμές και λίστα. Ο άλλος αντιγράφει όλο το μήνυμα και το επικολλά εδώ.</p><div class="acts"><button type="button" class="b p w" data-a="send">Στείλε το δικό μου</button></div><label class="f">Πήρα μήνυμα<textarea name="t" rows="4" placeholder="Επικόλλησε εδώ το μήνυμα" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></label><p style="font-size:14px;color:var(--soft);margin-top:8px">Αντικαθιστά ό,τι έχεις σε αυτό το κινητό.</p><div class="acts"><button class="b w">Βάλε το στο κινητό μου</button></div></form>`, true);
@@ -134,10 +184,10 @@ function render() {
 }
 const weekNav = () => { const s = start(); return `<div class="weeknav"><button class="ib" data-a="wk" data-v="-1" aria-label="Προηγούμενη εβδομάδα"><svg viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></svg></button><b>${nice(s)} έως ${nice(plus(s, 6))}</b><button class="ib" data-a="wk" data-v="1" aria-label="Επόμενη εβδομάδα"><svg viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></svg></button></div>`; };
 function drawWeek() {
-  const s = start(), A = { main: segs("main", s), light: segs("light", s) }, n = A.main.filter(x => !x.cont), any = A.main.length + A.light.length;
+  const s = start(), A = { main: segs("main", s), light: segs("light", s) }, n = A.main.filter(x => !x.cont), sn = snacks(s), meals = A.main.length + A.light.length, any = meals + sn.length;
   let pr = 0, dd = 0;
   for (let i = 0; i < 7; i++) { const m = ["main", "light"].map(k => A[k].find(x => x.row <= i && i < x.end)).filter(Boolean); if (m.length) { dd++; m.forEach(x => pr += info(x.r).n[1]); } }
-  $("#head").innerHTML = weekNav() + (any ? `<h1>${n.length ? "Μαγειρεύετε " + pl(n.length, "φορά", "φορές") : "Μόνο γρήγορα γεύματα"}</h1><p>${n.length ? n.map(x => WDL[wd(x.c.date)]).join(", ") + ". " : ""}Περίπου ${Math.round(pr / dd)} g πρωτεΐνη τη μέρα ο καθένας.</p>` : `<h1>Τι θα φάμε;</h1>`);
+  $("#head").innerHTML = weekNav() + (any ? `<h1>${n.length ? "Μαγειρεύετε " + pl(n.length, "φορά", "φορές") : meals ? "Μόνο γρήγορα γεύματα" : "Μόνο πρωινό και γλυκό"}</h1><p>${n.length ? n.map(x => WDL[wd(x.c.date)]).join(", ") + ". " : ""}${dd ? `Περίπου ${Math.round(pr / dd)} g πρωτεΐνη τη μέρα ο καθένας, από τα δύο γεύματα.` : ""}</p>` : `<h1>Τι θα φάμε;</h1>`);
   if (mode === "wait") { $("#main").innerHTML = modeNote(); return; }
   if (!any) { $("#main").innerHTML = modeNote() + `<div class="empty">${art({ art: "bowl" })}<h2>Άδειο ψυγείο</h2><p>Φτιάχνω πλάνο με βάση τις μέρες που μαγειρεύετε, και το αλλάζετε όπως θέλετε.</p><div class="acts"><button class="b p w" data-a="auto">Φτιάξε την εβδομάδα</button><button class="b w" data-a="pick" data-d="${off ? s : today()}" data-s="main">Διάλεξε ένα φαγητό</button></div></div>`; return; }
   let h = "";
@@ -150,15 +200,16 @@ function drawWeek() {
     const sp = x.end - x.row;
     h += `<button class="box s${sp}${x.cont ? " cont" : ""}" style="${col(x.r)};grid-area:${x.row + 1}/${cI}/span ${sp}" data-a="open" data-id="${esc(x.r.id)}" data-c="${esc(x.c.id)}"><strong>${esc(x.r.short || x.r.name)}</strong><span>${x.cont ? "Από " + WDL[wd(x.c.date)] : tot(x.r) + "', " + pl(x.c.serv, "μερίδα", "μερίδες")}</span>${sp > 1 ? `<span>Φτάνει για ${pl(x.days, "μέρα", "μέρες")}</span>` : ""}${art(x.r)}</button>`;
   }
-  $("#main").innerHTML = modeNote() + `<div class="heads"><span></span><span>Κυρίως</span><span>Ελαφρύ</span></div><div class="week">${h}</div><div class="acts"><button class="b p" data-a="tab" data-v="shop">Λίστα για ψώνια</button><button class="b" data-a="auto">Άλλο πλάνο</button>${mode === "local" ? `<button class="b" data-a="shareplan">Στείλε το πλάνο</button>` : ""}</div>`;
+  $("#main").innerHTML = modeNote() + `<div class="heads"><span></span><span>Κυρίως</span><span>Ελαφρύ</span></div><div class="week">${h}</div><section class="side"><h2>Πρωινό, γλυκό και έξτρα</h2>${sn.map(x => `<button class="row" data-a="open" data-id="${esc(x.r.id)}" data-c="${esc(x.c.id)}"><span class="tile" style="${col(x.r)}">${art(x.r)}</span><span><strong>${esc(x.r.name)}</strong><span class="meta"><span><b>${WDL[wd(x.c.date)]}</b></span><span>${pl(x.c.serv, "μερίδα", "μερίδες")}</span><span>${x.r.keep > 1 ? `τρώγεται ως ${WDL[wd(plus(x.c.date, x.r.keep - 1))]}` : "τρώγεται αμέσως"}</span></span></span></button>`).join("")}<button class="add wide" data-a="pick" data-d="${off || today() < s ? s : today()}" data-s="snack">+ Πρόσθεσε πρωινό, γλυκό ή έξτρα</button></section><div class="acts"><button class="b p" data-a="tab" data-v="shop">Λίστα για ψώνια</button><button class="b" data-a="auto">Άλλο πλάνο</button>${mode === "local" && !sync?.on ? `<button class="b" data-a="shareplan">Στείλε το πλάνο</button>` : ""}</div>`;
 }
-const FIL = ["Όλες", "Κυρίως", "Ελαφριά", "Έως 20'", "Κοτόπουλο", "Ζυμαρικά", "Σαλάτα", "Αυγά", "Cottage", "Όσπρια", "Κιμάς", "Δικές μας"];
+const FIL = ["Όλες", "Κυρίως", "Ελαφριά", "Πρωινό", "Γλυκό", "Έξτρα", "Έως 20'", "Χωρίς κρέας", "Σκόρδο", "Γιαούρτι", "Όσπρια", "Ψάρι", "Ζυμαρικά", "Κιμάς", "Χοιρινό", "Κοτόπουλο", "Αυγά", "Σαλάτα", "Cottage", "Δικές μας"];
+const SLOT = { main: "κυρίως", light: "ελαφρύ", snack: "πρωινό, γλυκό ή έξτρα" };
 const tot = r => num(r.prep) + num(r.cook);
 function listRows(L, attr) { return L.map(r => { const f = info(r); return `<button class="row" ${attr(r)}><span class="tile" style="${col(r)}">${art(r)}</span><span><strong>${esc(r.name)}</strong><span class="meta"><span><b>${tot(r)}'</b></span><span><b>${eur(f.per)}</b> η μερίδα</span><span><b>${Math.round(f.n[1])} g</b> πρωτεΐνη</span><span>${DIFF[r.diff] || ""}</span></span></span></button>`; }).join(""); }
 function match() {
   const w = fold(q).split(/\s+/).filter(Boolean);
-  const L = recipes().filter(r => (filt === "Όλες" || (filt === "Κυρίως" && r.slot === "main") || (filt === "Ελαφριά" && r.slot === "light") || (filt === "Έως 20'" && tot(r) <= 20) || (filt === "Δικές μας" && (r.custom || r.edited)) || (r.tags || []).includes(filt)))
-    .filter(r => { const t = fold(r.name + " " + (r.tags || []).join(" ") + " " + r.ing.map(i => line(i, 1).name).join(" ")); return w.every(x => t.includes(x)); });
+  const L = recipes().filter(r => (filt === "Όλες" || (filt === "Κυρίως" && r.slot === "main") || (filt === "Ελαφριά" && r.slot === "light") || (filt === "Έως 20'" && tot(r) <= 20) || (filt === "Δικές μας" && (r.custom || r.edited)) || r.tags.includes(filt)))
+    .filter(r => { const t = fold(r.name + " " + r.tags.join(" ") + " " + r.ing.map(i => line(i, 1).name).join(" ")); return w.every(x => t.includes(x)); });
   const by = { time: r => tot(r), cost: r => info(r).per, prot: r => -info(r).n[1], fib: r => -info(r).n[3] }[sort];
   return by ? L.sort((a, b) => by(a) - by(b)) : L;
 }
@@ -181,6 +232,13 @@ function shopping() {
     for (const i of r.ing) { const l = line(i, c.serv / r.serv); if (!l.q && l.p) continue;
       const o = l.p ? (P[l.p.id] ??= { p: l.p, q: 0, use: new Set() }) : (C[fold(l.name) + l.unit] ??= { n: l.name, unit: l.unit, q: 0, cost: 0, miss: false, use: new Set() });
       o.q += l.q; o.use.add(r.short || r.name); if (!l.p) l.cost == null ? o.miss = true : o.cost += l.cost; }
+  }
+  if (P.yogurt || P.yogurt1k) { // ίδιο γιαούρτι σε δύο συσκευασίες: κιλά για τα πολλά, μικρά για το υπόλοιπο
+    const all = (P.yogurt?.q || 0) + (P.yogurt1k?.q || 0), use = new Set([...(P.yogurt?.use || []), ...(P.yogurt1k?.use || [])]);
+    let best = null; for (let k = 0; k <= Math.ceil(all / 1000); k++) { const c = Math.ceil(Math.max(0, all - k * 1000) / 200 - 1e-6), cost = k * price(PRODUCTS.yogurt1k) + c * price(PRODUCTS.yogurt); if (!best || cost < best.cost) best = { k, c, cost }; }
+    delete P.yogurt; delete P.yogurt1k;
+    if (best.k) P.yogurt1k = { p: PRODUCTS.yogurt1k, q: best.c ? best.k * 1000 : all, use };
+    if (best.c) P.yogurt = { p: PRODUCTS.yogurt, q: all - best.k * 1000, use };
   }
   for (const o of Object.values(P)) { const k = packs(o.p, o.q); L.push({ key: s + "_" + o.p.id, pid: o.p.id, aisle: o.p.flag === "pantry" ? "pantry" : o.p.aisle, title: o.p.name, count: o.p.flag === "kg" ? dec(k * 1000 >= 1000 ? k : k * 1000) + (k >= 1 ? " kg" : " g") : k + " ×", shelf: o.p.shelf, need: qty(o.q, o.p.unit), cost: k * price(o.p), url: o.p.url, use: [...o.use] }); }
   for (const [k, o] of Object.entries(C)) L.push({ key: s + "_x" + [...k].map(c => c.codePointAt(0).toString(36)).join("").slice(0, 80), aisle: "other", title: o.n, count: o.q ? qty(o.q, o.unit) : "", shelf: "Αναζήτηση στον Σκλαβενίτη", need: "", cost: o.miss && !o.cost ? null : o.cost, url: searchUrl(o.n), use: [...o.use] });
@@ -234,20 +292,21 @@ function pickDay() {
 }
 // Ένα φαγητό ανά θέση και μέρα: το νέο παίρνει τη θέση του παλιού.
 function place(id, val) {
-  const clash = Object.entries(st.cooks).filter(([k, c]) => k !== id && c.date === val.date && c.slot === val.slot);
+  const clash = Object.entries(st.cooks).filter(([k, c]) => k !== id && val.slot !== "snack" && c.date === val.date && c.slot === val.slot);
   const before = [...clash, [id, st.cooks[id]]];
   if (!put("cooks", id, val)) return;
   clash.forEach(([k]) => put("cooks", k, null));
   render(); toast(clash.length ? "Αντικαταστάθηκε στο πλάνο." : "Μπήκε στο πλάνο.", () => { before.forEach(([k, o]) => put("cooks", k, o || null)); render(); });
 }
 function servFor(r, date, slot, skip) { // τόσες μερίδες ώστε να φτάσει ως το επόμενο μαγείρεμα
+  if (slot === "snack") return r.serv;
   const nx = cooksOf(slot).find(c => c.date > date && c.id !== skip), gap = nx ? diff(date, nx.date) : 2;
   return set().people * clamp(gap, 1, Math.min(Math.max(1, r.keep), slot === "light" ? 2 : 4));
 }
 function picker(date, slot, cook) {
   view = { t: "pick", date, slot, cook };
-  const L = recipes().sort((a, b) => (b.slot === slot) - (a.slot === slot));
-  sheet(top(`${WDL[wd(date)]}, ${slot === "main" ? "κυρίως" : "ελαφρύ"}`) + `<div class="body">${listRows(L, r => `data-a="choose" data-id="${esc(r.id)}"`)}</div>`);
+  const L = recipes().filter(r => (r.slot === "snack") === (slot === "snack")).sort((a, b) => (b.slot === slot) - (a.slot === slot));
+  sheet(top(`${WDL[wd(date)]}, ${SLOT[slot]}`) + `<div class="body">${listRows(L, r => `data-a="choose" data-id="${esc(r.id)}"`)}</div>`);
   sh.scrollTop = 0;
 }
 function auto() {
@@ -257,16 +316,19 @@ function auto() {
   const recent = new Set(Object.values(st.cooks).filter(c => c.date >= plus(s, -7) && c.date < e).map(c => c.r));
   for (const [id, c] of Object.entries(st.cooks)) if (c.date >= from && c.date < e) put("cooks", id, null);
   const used = new Set();
-  const choose = (slot, min) => {
-    let P = R.filter(r => r.slot === slot && !used.has(r.id)); if (!P.length) P = R.filter(r => r.slot === slot); if (!P.length) return null;
-    const tags = [...used].map(id => rec(id)?.art);
-    const score = r => Math.random() * 2 + (recent.has(r.id) ? -3 : 0) + (r.keep >= min ? 2.5 : 0) - tags.filter(a => a === r.art).length;
+  const choose = (slot, min, kind) => {
+    const all = R.filter(r => r.slot === slot && (!kind || r.tags.includes(kind))); let P = all.filter(r => !used.has(r.id)); if (!P.length) P = all; if (!P.length) return null;
+    if (P.some(r => r.keep >= min)) P = P.filter(r => r.keep >= min);
+    const U = [...used].map(id => R.find(r => r.id === id)); // ποικιλία: όχι ξανά το ίδιο βασικό υλικό ή το ίδιο είδος πιάτου
+    const score = r => Math.random() * 2 + (recent.has(r.id) ? -3 : 0) - U.filter(u => family(u) === family(r)).length * 2 - U.filter(u => u.art === r.art).length;
     const r = P.map(r => [score(r), r]).sort((a, b) => b[0] - a[0])[0][1]; used.add(r.id); return r;
   };
   const free = slot => { const A = segs(slot, s); return [...Array(7)].map((_, i) => i).filter(i => plus(s, i) >= from && !A.some(x => x.row <= i && i < x.end)); };
   const f = free("main"), cook = f.filter((i, j) => j === 0 || S.cookDays.includes(wd(plus(s, i))));
   cook.forEach((i, j) => { const gap = (cook[j + 1] ?? 7) - i, r = choose("main", gap); if (r) put("cooks", uid(), { date: plus(s, i), slot: "main", r: r.id, serv: S.people * clamp(gap, 1, Math.max(1, r.keep)) }); });
   const l = free("light"); for (let j = 0; j < l.length;) { const r = choose("light", 1); if (!r) break; const n = clamp(Math.min(r.keep, 2), 1, l.length - j); put("cooks", uid(), { date: plus(s, l[j]), slot: "light", r: r.id, serv: S.people * n }); j += n; }
+  const day = k => plus(s, cook[Math.min(k, cook.length - 1)] ?? diff(s, from));
+  [["Πρωινό", 0], ["Γλυκό", 1]].forEach(([kind, k]) => { const r = choose("snack", 2, kind); if (r) put("cooks", uid(), { date: day(k), slot: "snack", r: r.id, serv: r.serv }); });
   render(); toast("Έτοιμο το νέο πλάνο.", () => { for (const id of Object.keys(st.cooks)) if (!before[id]) put("cooks", id, null); for (const [id, c] of Object.entries(before)) if (!st.cooks[id]) put("cooks", id, c); render(); });
 }
 
@@ -280,12 +342,12 @@ function edit(r, isNew, note) {
   const n = (k, t, v, a = "") => `<label class="f">${t}<input name="${k}" inputmode="numeric" value="${esc(v)}" ${a}></label>`;
   sheet(top(isNew ? "Νέα συνταγή" : "Επεξεργασία") + `<form class="body" id="ef" novalidate>${note ? `<p class="note" style="margin-top:0">${note}</p>` : ""}
   <label class="f">Όνομα<input name="name" maxlength="90" value="${esc(r.name)}"></label>
-  <div class="two"><label class="f">Είδος<select name="slot"><option value="main">Κυρίως</option><option value="light"${r.slot === "light" ? " selected" : ""}>Ελαφρύ, γρήγορο</option></select></label><label class="f">Δυσκολία<select name="diff">${[1, 2, 3].map(d => `<option value="${d}"${d === r.diff ? " selected" : ""}>${DIFF[d]}</option>`).join("")}</select></label>
+  <div class="two"><label class="f">Είδος<select name="slot">${[["main", "Κυρίως"], ["light", "Ελαφρύ, γρήγορο"], ["Πρωινό", "Πρωινό"], ["Γλυκό", "Γλυκό"], ["Έξτρα", "Έξτρα, συνοδευτικό"]].map(([k, t]) => `<option value="${k}"${k === (r.slot === "snack" ? r.kind || "Έξτρα" : r.slot) ? " selected" : ""}>${t}</option>`).join("")}</select></label><label class="f">Δυσκολία<select name="diff">${[1, 2, 3].map(d => `<option value="${d}"${d === r.diff ? " selected" : ""}>${DIFF[d]}</option>`).join("")}</select></label>
   ${n("prep", "Προετοιμασία (λεπτά)", r.prep)}${n("cook", "Μαγείρεμα (λεπτά)", r.cook)}${n("serv", "Μερίδες", r.serv)}${n("keep", "Τρώγεται για (μέρες)", r.keep)}</div>
-  <label class="f">Εικόνα<select name="art">${[["pasta", "Ζυμαρικά"], ["drum", "Κοτόπουλο"], ["soup", "Σούπα, όσπρια"], ["bowl", "Μπολ με ρύζι"], ["patty", "Κιμάς, μπιφτέκι"], ["egg", "Αυγά"], ["salad", "Σαλάτα"], ["toast", "Ψωμί, τοστ"], ["wrap", "Τορτίγια"]].map(([k, t]) => `<option value="${k}"${k === artKey(r) ? " selected" : ""}>${t}</option>`).join("")}</select></label>
+  <label class="f">Εικόνα<select name="art">${[["pasta", "Ζυμαρικά"], ["drum", "Κοτόπουλο"], ["soup", "Σούπα, όσπρια"], ["bowl", "Μπολ με ρύζι"], ["patty", "Κιμάς, μπιφτέκι"], ["egg", "Αυγά"], ["salad", "Σαλάτα"], ["toast", "Ψωμί, τοστ"], ["wrap", "Τορτίγια"], ["tray", "Ταψί με λαχανικά"], ["fish", "Ψάρι"], ["pot", "Κατσαρόλα"], ["pizza", "Πίτσα"], ["potato", "Πατάτα"], ["garlic", "Σκορδόψωμο"], ["jar", "Βαζάκι, βρώμη"], ["pancake", "Τηγανίτες"], ["muffin", "Μάφιν"], ["cake", "Κέικ, τούρτα"], ["cup", "Κρέμα, γιαούρτι"], ["bar", "Μπάρες"]].map(([k, t]) => `<option value="${k}"${k === artKey(r) ? " selected" : ""}>${t}</option>`).join("")}</select></label>
   <h3>Υλικά για όλες τις μερίδες</h3><div id="ei">${r.ing.map(ingRow).join("")}</div><div class="acts"><button type="button" class="b" data-a="addi">Πρόσθεσε υλικό</button></div>
-  <label class="f">Βήματα, ένα σε κάθε γραμμή<textarea name="steps" rows="10">${esc(r.steps.join("\n"))}</textarea></label>
-  <label class="f">Σημείωση<textarea name="tip" rows="3">${esc(r.tip)}</textarea></label>
+  <label class="f">Βήματα, ένα σε κάθε γραμμή<textarea name="steps" rows="10" maxlength="9000">${esc(r.steps.join("\n"))}</textarea></label>
+  <label class="f">Σημείωση<textarea name="tip" rows="3" maxlength="2000">${esc(r.tip)}</textarea></label>
   <div class="save"><button class="b p">Αποθήκευση</button>${isNew ? "" : r.custom ? `<button type="button" class="b d" data-a="delr">Διαγραφή</button>` : r.edited ? `<button type="button" class="b" data-a="reset">Αρχική μορφή</button>` : ""}</div></form>`);
   sh.scrollTop = 0;
 }
@@ -294,9 +356,8 @@ function saveEdit(f) {
   const v = k => f.elements[k].value.trim(), ing = [...f.querySelectorAll(".ei")].map(readRow).filter(i => i.p ? i.q > 0 : i.n), steps = v("steps").split("\n").map(s => s.trim()).filter(Boolean);
   if (!v("name")) { f.elements.name.focus(); return toast("Γράψε ένα όνομα για τη συνταγή."); }
   if (!ing.length) return toast("Βάλε τουλάχιστον ένα υλικό με ποσότητα.");
-  const b = draft.base, name = v("name"), has = (...k) => ing.some(i => k.includes(i.p));
-  const auto = [[has("chicken", "thigh"), "Κοτόπουλο"], [has("penne", "pennew", "spag", "orzo", "noodles"), "Ζυμαρικά"], [has("egg"), "Αυγά"], [has("cottage"), "Cottage"], [has("lentils", "chickpea", "kidney"), "Όσπρια"], [has("mince", "beef"), "Κιμάς"], [v("art") === "salad", "Σαλάτα"]].filter(x => x[0]).map(x => x[1]);
-  const o = { name, short: name === b.name && b.short ? b.short : name, slot: v("slot"), art: v("art"), tags: auto, prep: Math.round(num(v("prep"))), cook: Math.round(num(v("cook"))), diff: num(v("diff"), 1), serv: clamp(Math.round(num(v("serv"), 2)), 1, 20), keep: clamp(Math.round(num(v("keep"), 1)), 1, 7), ing, steps, tip: v("tip") };
+  const b = draft.base, name = v("name"), kind = ["main", "light"].includes(v("slot")) ? "" : v("slot");
+  const o = { name, short: name === b.name && b.short ? b.short : name, slot: kind ? "snack" : v("slot"), kind, art: v("art"), prep: Math.round(num(v("prep"))), cook: Math.round(num(v("cook"))), diff: num(v("diff"), 1), serv: clamp(Math.round(num(v("serv"), 2)), 1, 20), keep: clamp(Math.round(num(v("keep"), 1)), 1, 7), ing, steps, tip: v("tip") };
   const { id, cook } = draft; if (!put("recipes", id, o)) return;
   draft = null; render(); openRecipe(id, cook); toast("Αποθηκεύτηκε.");
 }
@@ -304,11 +365,11 @@ async function ask() {
   idea = $("#idea").value.trim(); if (busy) return; busy = true; render();
   const cat = Object.values(PRODUCTS).map(p => `${p.id}=${p.name} (${p.unit})`).join("; ");
   try {
-    const r = await sample.json(`Γράψε ΜΙΑ νέα συνταγή στα ελληνικά για ζευγάρι. Απλή, οικονομική, με αρκετή πρωτεΐνη, υδατάνθρακες και φυτικές ίνες. Τους αρέσουν κοτόπουλο, πένες, cottage, αυγά, σαλάτες.\nΤι ζητάνε: ${JSON.stringify(idea || "κάτι διαφορετικό από τα υπάρχοντα")}\nΥπάρχουν ήδη: ${recipes().map(x => x.name).join("; ")}\nΥλικά καταλόγου (id=όνομα (μονάδα)): ${cat}\nΠροτίμησε υλικά καταλόγου με το id τους. Για άλλο υλικό δώσε n (όνομα), q, u (μονάδα). Αλάτι και πιπέρι μόνο στα βήματα. Ποσότητες για όλες τις μερίδες. keep = πόσες μέρες τρώγεται με ασφάλεια από το ψυγείο, μαζί με τη μέρα που φτιάχτηκε (πουλερικά/κιμάς έως 3, ρύζι έως 2, σαλάτες με φύλλα 1).\nΑπάντησε μόνο με JSON: {"name":"","slot":"main|light","art":"pasta|drum|soup|bowl|patty|egg|salad|toast|wrap","prep":10,"cook":20,"diff":1,"serv":4,"keep":2,"ing":[{"p":"chicken","q":500},{"n":"κολοκύθια","q":300,"u":"g"}],"steps":["",""],"tip":""}`, { cache: false });
+    const r = await sample.json(`Γράψε ΜΙΑ νέα συνταγή στα ελληνικά για ζευγάρι. Απλή, οικονομική, με αρκετή πρωτεΐνη, υδατάνθρακες και φυτικές ίνες. Θέλουν ποικιλία. Τους αρέσουν μεταξύ άλλων γιαούρτι, σκόρδο, μπριάμ, ζυμαρικά, αυγά.\nΤι ζητάνε: ${JSON.stringify(idea || "κάτι διαφορετικό από τα υπάρχοντα")}\nΥπάρχουν ήδη: ${recipes().map(x => x.name).join("; ")}\nΥλικά καταλόγου (id=όνομα (μονάδα)): ${cat}\nΠροτίμησε υλικά καταλόγου με το id τους. Για άλλο υλικό δώσε n (όνομα), q, u (μονάδα). Αλάτι και πιπέρι μόνο στα βήματα. Ποσότητες για όλες τις μερίδες. keep = πόσες μέρες τρώγεται με ασφάλεια από το ψυγείο, μαζί με τη μέρα που φτιάχτηκε (πουλερικά/κιμάς έως 3, ρύζι έως 2, σαλάτες με φύλλα 1).\nΑπάντησε μόνο με JSON: {"name":"","slot":"main|light|snack","kind":"Πρωινό|Γλυκό|Έξτρα (μόνο για snack)","art":"${Object.keys(PAL).join("|")}","prep":10,"cook":20,"diff":1,"serv":4,"keep":2,"ing":[{"p":"chicken","q":500},{"n":"κολοκύθια","q":300,"u":"g"}],"steps":["",""],"tip":""}`, { cache: false });
     if (!r || !Array.isArray(r.ing) || !Array.isArray(r.steps)) throw { code: "shape" };
     busy = false; render();
     if (sh.open) return toast("Η συνταγή ετοιμάστηκε, αλλά είχες άλλο φύλλο ανοιχτό. Ζήτα την ξανά.");
-    edit({ name: String(r.name || ""), slot: r.slot === "light" ? "light" : "main", art: PAL[r.art] ? r.art : "bowl", prep: num(r.prep, 10), cook: num(r.cook, 20), diff: clamp(Math.round(num(r.diff, 1)), 1, 3), serv: clamp(Math.round(num(r.serv, 4)), 1, 20), keep: clamp(Math.round(num(r.keep, 1)), 1, 4), ing: r.ing.filter(i => i && typeof i === "object").map(i => PRODUCTS[i.p] ? { p: i.p, q: num(i.q) } : { n: String(i.n || i.p || ""), q: num(i.q), u: String(i.u || ""), c: null }), steps: r.steps.map(String), tip: String(r.tip || "") }, true, "Ρίξε μια ματιά και διόρθωσε ό,τι θέλεις. Κρατιέται όταν πατήσεις Αποθήκευση.");
+    edit({ name: String(r.name || ""), slot: ["light", "snack"].includes(r.slot) ? r.slot : "main", kind: ["Πρωινό", "Γλυκό"].includes(r.kind) ? r.kind : "Έξτρα", art: artKey(r), prep: num(r.prep, 10), cook: num(r.cook, 20), diff: clamp(Math.round(num(r.diff, 1)), 1, 3), serv: clamp(Math.round(num(r.serv, 4)), 1, 20), keep: clamp(Math.round(num(r.keep, 1)), 1, 4), ing: r.ing.filter(i => i && typeof i === "object").map(i => PRODUCTS[i.p] ? { p: i.p, q: num(i.q) } : { n: String(i.n || i.p || ""), q: num(i.q), u: String(i.u || ""), c: null }), steps: r.steps.map(String), tip: String(r.tip || "") }, true, "Ρίξε μια ματιά και διόρθωσε ό,τι θέλεις. Κρατιέται όταν πατήσεις Αποθήκευση.");
   } catch (e) { busy = false; if (e?.code === "not_granted") sample = null; render(); toast(e?.code === "rate_limited" ? "Πολλά αιτήματα μαζεμένα. Δοκίμασε σε λίγα λεπτά." : e?.code === "not_granted" ? "Δεν δόθηκε άδεια για τον Claude." : "Δεν βγήκε συνταγή. Δοκίμασε ξανά."); }
 }
 function settings() {
@@ -316,7 +377,7 @@ function settings() {
   const order = [1, 2, 3, 4, 5, 6, 0];
   sheet(top("Ρυθμίσεις") + `<div class="body"><h3 style="margin-top:0">Μέρα για ψώνια</h3><p>Από εδώ ξεκινάει η εβδομάδα σας.</p><div class="days seven">${order.map(d => `<button class="chip" data-a="sday" data-v="${d}" aria-pressed="${d === S.shopDay}">${WD[d]}</button>`).join("")}</div>
   <h3>Μέρες που μαγειρεύετε</h3><p>Το αυτόματο πλάνο βάζει κυρίως φαγητό μόνο σε αυτές.</p><div class="days seven">${order.map(d => `<button class="chip" data-a="cday" data-v="${d}" aria-pressed="${S.cookDays.includes(d)}">${WD[d]}</button>`).join("")}</div>
-  <div class="portion"><p><b>Άτομα</b><br>Μία μερίδα ο καθένας σε κάθε γεύμα</p><div class="step"><button data-a="ppl" data-v="-1" aria-label="Λιγότερα άτομα">−</button><output>${S.people}</output><button data-a="ppl" data-v="1" aria-label="Περισσότερα άτομα">+</button></div></div>${mode === "local" ? `<div class="acts"><button class="b w" data-a="shareplan">Στείλε ή πάρε πλάνο</button></div>` : ""}</div>`, true);
+  <div class="portion"><p><b>Άτομα</b><br>Μία μερίδα ο καθένας σε κάθε γεύμα</p><div class="step"><button data-a="ppl" data-v="-1" aria-label="Λιγότερα άτομα">−</button><output>${S.people}</output><button data-a="ppl" data-v="1" aria-label="Περισσότερα άτομα">+</button></div></div>${mode !== "local" ? "" : sync?.on ? `<h3>Κοινό πλάνο</h3><p id="syncline" role="status">${syncText()}</p><div class="acts"><button class="b p w" data-a="sendlink">Στείλε κωδικό στο άλλο κινητό</button><button class="b d" data-a="unlink">Αποσύνδεση</button></div><p style="font-size:14px;color:var(--soft)">Όποιος έχει τον κωδικό βλέπει και αλλάζει το πλάνο. Στείλ' τον μόνο μεταξύ σας.</p>` : `<h3>Κοινό πλάνο</h3><div class="acts" style="margin-top:8px">${sync ? `<button class="b p w" data-a="link">Σύνδεσε τα δύο κινητά</button>` : ""}<button class="b w" data-a="shareplan">Στείλε ή πάρε πλάνο μία φορά</button></div>`}</div>`, true);
 }
 const saveSet = o => { if (put("settings", "main", { ...set(), ...o })) { settings(); render(); } };
 function priceSheet(id) {
@@ -350,7 +411,9 @@ const ACT = {
   copy: async () => { const L = shopping().filter(x => x.buy && !x.done).map(x => `${x.count} ${x.title} (${x.shelf})`).concat(Object.values(st.extras).filter(x => !x.done).map(x => x.n)); try { await navigator.clipboard.writeText(L.join("\n")); toast("Η λίστα αντιγράφηκε."); } catch { toast("Ο browser δεν επέτρεψε την αντιγραφή."); } },
   sday: b => { off = 0; saveSet({ shopDay: +b.dataset.v }); }, cday: b => { const d = +b.dataset.v, c = set().cookDays, n = c.includes(d) ? c.filter(x => x !== d) : [...c, d]; n.length ? saveSet({ cookDays: n }) : toast("Άφησε τουλάχιστον μία μέρα."); }, ppl: b => saveSet({ people: clamp(set().people + +b.dataset.v, 1, 8) }),
   noinst: () => { hideInst = true; render(); }, shareplan: shareSheet,
-  send: async () => { const text = "Το πλάνο μας στο Τάπερ. Αντίγραψε όλο το μήνυμα και βάλ' το στο «Στείλε το πλάνο».\n" + pack(); try { if (navigator.share) return await navigator.share({ text }); } catch (e) { if (e?.name === "AbortError") return; } try { await navigator.clipboard.writeText(text); toast("Αντιγράφηκε. Στείλ' το με μήνυμα."); } catch { toast("Δεν αντιγράφηκε. Δοκίμασε ξανά."); } },
+  send: () => sendText("Το πλάνο μας στο Τάπερ. Αντίγραψε όλο το μήνυμα και βάλ' το στο «Στείλε το πλάνο».\n" + pack()),
+  link: linkSheet, sendlink: () => sendText("Κοινό πλάνο στο Τάπερ. Αντίγραψε όλο το μήνυμα, άνοιξε το app, πήγαινε Ρυθμίσεις, «Σύνδεσε τα δύο κινητά», και επικόλλησέ το.\n" + sync.code()),
+  unlink: b => { if (Date.now() - sure > 4000) { sure = Date.now(); b.textContent = "Σίγουρα;"; setTimeout(() => b.isConnected && (b.textContent = "Αποσύνδεση"), 4000); return; } sure = 0; sync.stop(); settings(); render(); toast("Αποσυνδέθηκε. Το πλάνο μένει και εδώ."); },
   undo: () => { const u = undo; hideToast(); u?.(); }
 };
 document.addEventListener("click", e => { const b = e.target.closest("[data-a]"); if (b) ACT[b.dataset.a]?.(b); });
@@ -367,11 +430,16 @@ document.addEventListener("submit", e => {
   if (f.id === "ef") saveEdit(f);
   if (f.id === "addx") { const n = f.elements.n.value.trim(); if (n && put("extras", uid(), { n, done: false })) { render(); $("#addx input").focus(); } }
   if (f.id === "inf") { const s = unpack(f.elements.t.value); if (!s) return toast("Δεν βρήκα πλάνο εκεί. Αντίγραψε ολόκληρο το μήνυμα."); const old = structuredClone(st); load(s); persist(); off = 0; sh.close(); render(); toast("Το πλάνο μπήκε στο κινητό σου.", () => { load(old); persist(); render(); }); }
+  if (f.id === "lf") doLink(f);
   if (f.id === "pf") { const v = num(f.elements.v.value, NaN); if (!(v > 0)) return toast("Γράψε μια τιμή, π.χ. 2,50."); if (put("prices", view.id, { price: v, at: today() })) { sh.close(); render(); toast("Η τιμή άλλαξε παντού."); } }
 });
 addEventListener("hashchange", () => { const h = location.hash.slice(1); if (["week", "recipes", "shop"].includes(h) && h !== tab) { tab = h; render(); } });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && !sh.open && !$("#addx input")?.value) render(); });
 render(); connect();
-if (!window.claude && "serviceWorker" in navigator && isSecureContext) navigator.serviceWorker.register("sw.js").catch(() => {});
+if (!window.claude && "serviceWorker" in navigator && isSecureContext) {
+  const had = !!navigator.serviceWorker.controller; let done = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had && !done && !sh.open && !document.activeElement?.matches("input, textarea")) { done = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
 if (installed) navigator.storage?.persist?.().catch(() => {});
 }
