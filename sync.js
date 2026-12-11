@@ -41,7 +41,15 @@ window.makeSync = ({ cols, get, apply, changed, status }) => {
     me.onerror = () => lost("wait");
   }
   function retry() { clearTimeout(timer); timer = setTimeout(wake, wait); wait = Math.min(wait * 2, 60000); }
-  function wake() { if (!m) return; clearTimeout(timer); if (!es) listen(); flush(); }
+  function wake() { if (!m) return; clearTimeout(timer); if (!es) listen(); pull(); flush(); }
+  // Αν η ζωντανή σύνδεση δεν πιάνει (π.χ. στο iPhone), τραβάει τις αλλαγές κάθε λίγα δευτερόλεπτα.
+  let pulling = false, ticks = 0;
+  async function pull() {
+    if (!m || pulling) return; pulling = true; const l = m;
+    try { const r = await call(at("")); if (m === l) { if (r.ok) { takeTree("/", await r.json()); if (m === l && state !== "denied") say("on"); } else if (r.status === 401 || r.status === 403) say("denied"); } } catch {}
+    pulling = false;
+  }
+  setInterval(() => { if (m && !document.hidden && (es?.readyState !== 1 || ++ticks % 8 === 0)) { pull(); if (Object.keys(m.dirty).length) flush(); } }, 15000);
 
   async function send(k) {
     const l = m, b = body(k), r = await call(at(k), { method: "PUT", body: JSON.stringify(b) });
@@ -89,7 +97,8 @@ window.makeSync = ({ cols, get, apply, changed, status }) => {
   document.addEventListener("visibilitychange", () => { if (!m) return; if (document.hidden) { es?.close(); es = null; clearTimeout(timer); } else { wait = 4000; wake(); } });
   return {
     get on() { return !!m; }, get state() { return m ? state : "off"; }, get left() { return m ? Object.keys(m.dirty).length : 0; },
-    start() { if (m) { state = "wait"; wake(); } },
+    start() { if (m) { state = "wait"; wake(); } }, now() { if (m) { wait = 4000; wake(); } },
+    get tag() { return m ? m.room.slice(0, 4).toUpperCase() : ""; },
     touch(c, id) { if (!m || !okId(id)) return; stamp(c + "/" + id); save(); clearTimeout(touchT); touchT = setTimeout(flush, 60); },
     read, link, code: () => TAG + b64(m.url + "|" + m.room),
     stop() { es?.close(); es = null; clearTimeout(timer); m = null; save(); state = "off"; }
