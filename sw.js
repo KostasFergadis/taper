@@ -1,5 +1,5 @@
 // Άλλαξε τον αριθμό σε κάθε νέα έκδοση, ώστε τα κινητά να πάρουν τα καινούρια αρχεία.
-const V = "taper-7", FONTS = "taper-fonts";
+const V = "taper-8", FONTS = "taper-fonts";
 const FILES = ["./", "app.js", "data.js", "more.js", "sync.js", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
 self.addEventListener("install", e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith("taper-") && x !== V && x !== FONTS).map(x => caches.delete(x)))).then(() => self.clients.claim())));

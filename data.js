@@ -53,9 +53,9 @@ window.AISLES = { veg: "Μαναβική", meat: "Κρέας", fridge: "Ψυγε
     mustard: ["Μουστάρδα Dijon", "MAILLE Μουστάρδα Dijon 215g", "shelf", "g", 215, 2.71, [150, 7, 4, 3], T + "ketsap-moystardes-magionezes-etoimes-saltses/moystardes/maille-moustarda-dijon-originale-215gr-220812-6903892/"],
     vinegar: ["Ξίδι κόκκινο", "ΜΕΤΕΩΡΑ Ξίδι Κόκκινο 400ml", "shelf", "ml", 400, 0.90, [20, 0, 0, 0], S + "xidia/meteora-xidi-kokkino-400ml-244854-4930665/", "pantry"],
     stock: ["Κύβος ζωμού κότας", "TASTY COOK Ζωμός Κότας 12 κύβοι", "shelf", "τεμ", 12, 0.98, [20, 1, 2, 0], S + "zomoi-kyvoi/tasty-cook-nostimomageiremata-kuvoi-zomou-kotas-12tem-6lt-1597019/", "pantry"],
-    paprika: ["Πάπρικα γλυκιά", "ΣΚΛΑΒΕΝΙΤΗΣ Πάπρικα Γλυκιά 50g", "shelf", "g", 50, 0.60, [280, 14, 20, 35], S + "mpacharika/sklavenitis-piperi-kokkino-gluko-eisagogs-50gr-243333-1223317/", "pantry"],
-    cumin: ["Κύμινο", "ΣΚΛΑΒΕΝΙΤΗΣ Κύμινο τριμμένο 50g", "shelf", "g", 50, 0.94, [375, 18, 34, 10], S + "mpacharika/sklavenitis-kumino-trimmeno-eisagogs-50gr-243330-1223297/", "pantry"],
-    oregano: ["Ρίγανη", "Ρίγανη Εγχώρια 25g", "shelf", "g", 25, 1.80, [265, 9, 26, 42], V + "anithos-maintanos-selino-alla-myrodika/rigani-eghoria-25gr-1223377/", "pantry"],
+    paprika: ["Πάπρικα γλυκιά", "ΣΚΛΑΒΕΝΙΤΗΣ Πάπρικα Γλυκιά 50g", "shelf", "g", 50, 0.60, [280, 14, 20, 35], S + "mpacharika/sklavenitis-piperi-kokkino-gluko-eisagogs-50gr-243333-1223317/", "have"],
+    cumin: ["Κύμινο", "ΣΚΛΑΒΕΝΙΤΗΣ Κύμινο τριμμένο 50g", "shelf", "g", 50, 0.94, [375, 18, 34, 10], S + "mpacharika/sklavenitis-kumino-trimmeno-eisagogs-50gr-243330-1223297/", "have"],
+    oregano: ["Ρίγανη", "Ρίγανη Εγχώρια 25g", "shelf", "g", 25, 1.80, [265, 9, 26, 42], V + "anithos-maintanos-selino-alla-myrodika/rigani-eghoria-25gr-1223377/", "have"],
   };
   window.PRODUCTS = {};
   for (const [id, p] of Object.entries(raw)) PRODUCTS[id] = { id, name: p[0], shelf: p[1], aisle: p[2], unit: p[3], pack: p[4], price: p[5], nut: p[6], url: "https://www.sklavenitis.gr/katigories/" + p[7], flag: p[8] || "" };

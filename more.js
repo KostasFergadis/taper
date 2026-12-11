@@ -29,9 +29,9 @@
     shrimp: ["Γαρίδες καθαρισμένες", "Γαρίδες Προβρασμένες & Αποφλοιωμένες 425g", "frozen", "g", 425, 7.55, [80, 18, 0, 0], Z + "katepsygmena-psaria-thalassina/garides-katepsugmenes/garides-apofloiomenes-me-oura-425gr-246453-4966032/"],
     strawberry: ["Φράουλες κατεψυγμένες", "Φράουλες ARDO 450g", "frozen", "g", 450, 2.30, [33, 0.7, 6, 2], Z + "katepsygmena-lachanika-froyta/froyta-chymoi-katepsygmena/fraoules-ardo-450gr-1615273/"],
     honey: ["Μέλι", "BONAPI Μέλι Ανθέων 500g", "shelf", "g", 500, 2.70, [320, 0.4, 80, 0], B + "melia-siropia-marmelades/meli-antheon/bonapi-meli-antheon-500gr-244866-1418984/"],
-    cinnamon: ["Κανέλα", "ΣΚΛΑΒΕΝΙΤΗΣ Κανέλα τριμμένη 50g", "shelf", "g", 50, 0.64, [250, 4, 28, 53], S + "sklavenitis-kanela-trimmeni-eisagogs-50gr-243318-1223278/", "pantry"],
-    curry: ["Κάρι", "ΣΚΛΑΒΕΝΙΤΗΣ Κάρι 50g", "shelf", "g", 50, 0.84, [325, 14, 25, 33], S + "sklavenitis-kari-eisagogs-50gr-243331-1223281/"],
-    chili: ["Μπούκοβο", "ΣΚΛΑΒΕΝΙΤΗΣ Μπούκοβο Καυτερό 25g", "shelf", "g", 25, 0.38, [300, 12, 30, 27], S + "sklavenitis-boukovo-kautero-trimmeno-25gr-1223310/", "pantry"],
+    cinnamon: ["Κανέλα", "ΣΚΛΑΒΕΝΙΤΗΣ Κανέλα τριμμένη 50g", "shelf", "g", 50, 0.64, [250, 4, 28, 53], S + "sklavenitis-kanela-trimmeni-eisagogs-50gr-243318-1223278/", "have"],
+    curry: ["Κάρι", "ΣΚΛΑΒΕΝΙΤΗΣ Κάρι 50g", "shelf", "g", 50, 0.84, [325, 14, 25, 33], S + "sklavenitis-kari-eisagogs-50gr-243331-1223281/", "have"],
+    chili: ["Μπούκοβο", "ΣΚΛΑΒΕΝΙΤΗΣ Μπούκοβο Καυτερό 25g", "shelf", "g", 25, 0.38, [300, 12, 30, 27], S + "sklavenitis-boukovo-kautero-trimmeno-25gr-1223310/", "have"],
     baking: ["Μπέικιν πάουντερ", "ΓΙΩΤΗΣ Μπέικιν Πάουντερ 3x20g", "shelf", "g", 60, 0.44, [100, 0, 25, 0], T + "magia-besamel-alla-ulika-mageirikis/magia-soda-beikin/giotis-beikin-paouder-3x20gr-1576375/", "pantry"],
   };
   for (const [id, p] of Object.entries(raw)) PRODUCTS[id] = { id, name: p[0], shelf: p[1], aisle: p[2], unit: p[3], pack: p[4], price: p[5], nut: p[6], url: "https://www.sklavenitis.gr/katigories/" + p[7], flag: p[8] || "" };
