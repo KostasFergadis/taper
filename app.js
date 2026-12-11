@@ -85,7 +85,7 @@ const price = p => num(st.prices[p.id]?.price, p.price);
 const searchUrl = n => "https://www.sklavenitis.gr/apotelesmata-anazitisis/?q=" + encodeURIComponent(n);
 const line = (i, k) => { // ένα υλικό, για k φορές τη συνταγή
   const p = PRODUCTS[i.p], q = num(i.q) * k;
-  return p ? { p, q, name: p.name, unit: p.unit, cost: q / p.pack * price(p), shelf: p.shelf, url: p.url } : { p: null, q, name: i.n || "Υλικό", unit: i.u || "", cost: i.c == null || i.c === "" ? null : num(i.c) * k, shelf: "Βρες το στον Σκλαβενίτη", url: searchUrl(i.n || "") };
+  return p ? { p, q, name: p.name, unit: p.unit, cost: p.flag === "have" ? 0 : q / p.pack * price(p), shelf: p.shelf, url: p.url } : { p: null, q, name: i.n || "Υλικό", unit: i.u || "", cost: i.c == null || i.c === "" ? null : num(i.c) * k, shelf: "Βρες το στον Σκλαβενίτη", url: searchUrl(i.n || "") };
 };
 const packs = (p, q) => p.flag === "kg" ? Math.ceil(q / 100 - 1e-6) / 10 : Math.ceil(q / p.pack - 1e-6);
 function info(r, serv = r.serv) {
@@ -93,7 +93,7 @@ function info(r, serv = r.serv) {
   let cost = 0, till = 0, home = 0, unknown = [];
   for (const l of L) {
     if (l.cost == null) unknown.push(l.name); else cost += l.cost;
-    if (l.p) { const f = l.unit === "g" || l.unit === "ml" ? l.q / 100 : l.q; l.p.nut.forEach((v, j) => n[j] += v * f); l.n = packs(l.p, l.q); l.pack = l.n * price(l.p); if (l.p.flag === "pantry") home += l.pack; else till += l.pack; }
+    if (l.p) { const f = l.unit === "g" || l.unit === "ml" ? l.q / 100 : l.q; l.p.nut.forEach((v, j) => n[j] += v * f); l.n = packs(l.p, l.q); l.pack = l.p.flag === "have" ? 0 : l.n * price(l.p); if (l.p.flag === "have") {} else if (l.p.flag === "pantry") home += l.pack; else till += l.pack; }
     else if (l.cost != null) { l.pack = l.cost; till += l.cost; }
   }
   return { L, cost, till, home, unknown, per: cost / serv, n: n.map(v => v / serv), noNut: L.filter(l => !l.p).map(l => l.name) };
@@ -230,7 +230,7 @@ function shopping() {
   const s = start(), e = plus(s, 7), P = {}, C = {}, L = [];
   for (const c of Object.values(st.cooks)) {
     const r = rec(c.r); if (!r || !(c.date >= s && c.date < e)) continue;
-    for (const i of r.ing) { const l = line(i, c.serv / r.serv); if (!l.q && l.p) continue;
+    for (const i of r.ing) { const l = line(i, c.serv / r.serv); if ((!l.q || l.p?.flag === "have") && l.p) continue;
       const o = l.p ? (P[l.p.id] ??= { p: l.p, q: 0, use: new Set() }) : (C[fold(l.name) + l.unit] ??= { n: l.name, unit: l.unit, q: 0, cost: 0, miss: false, use: new Set() });
       o.q += l.q; o.use.add(r.short || r.name); if (!l.p) l.cost == null ? o.miss = true : o.cost += l.cost; }
   }
@@ -280,8 +280,8 @@ function showRecipe() {
   <div class="portion"><p><b>${pl(v.serv, "μερίδα", "μερίδες")}</b><br>${days < 1 ? `Δεν φτάνει για ${ppl} άτομα` : `Για ${pl(ppl, "άτομο", "άτομα")}, ${pl(Math.floor(days), "μέρα", "μέρες")}${days > keep ? `. Κρατάει ${keep}, κατάψυξε ό,τι μείνει` : ""}`}</p><div class="step"><button data-a="serv" data-v="-1" aria-label="Λιγότερες μερίδες">−</button><output>${v.serv}</output><button data-a="serv" data-v="1" aria-label="Περισσότερες μερίδες">+</button></div></div>
   ${c ? `<div class="acts"><button class="b" data-a="swap">Άλλαξε φαγητό</button><button class="b" data-a="plan">Άλλαξε μέρα</button><button class="b d" data-a="unplan">Βγάλ' το</button></div>` : `<div class="acts"><button class="b p w" data-a="plan">Βάλε το στο πλάνο</button></div>`}
   <h3>Κάθε μερίδα έχει περίπου</h3><div class="facts" style="grid-template-columns:repeat(4,minmax(0,1fr))"><div><b>${Math.round(f.n[1])} g</b>πρωτεΐνη</div><div><b>${Math.round(f.n[2])} g</b>υδατάνθρ.</div><div><b>${Math.round(f.n[3])} g</b>ίνες</div><div><b>${Math.round(f.n[0])}</b>kcal</div></div>${f.noNut.length ? `<p style="font-size:14px;color:var(--soft);margin-top:8px">Χωρίς να μετράνε: ${esc(f.noNut.join(", "))}.</p>` : ""}
-  <h3>Υλικά</h3>${f.L.map(l => `<div class="ing"><span class="q">${l.q ? esc(qty(l.q, l.unit)) : ""}</span><span><strong>${esc(l.name)}</strong>${l.p ? `<small>${l.p.flag === "kg" ? "Χύμα" : `${l.n > 1 ? l.n + " × " : ""}${esc(qty(l.p.pack, l.p.unit))}`}, μπαίνουν ${eur(l.cost)}${l.p.flag === "pantry" ? ". Συνήθως υπάρχει στο σπίτι" : ""}</small>` : ""}<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.shelf)}</a></span><span class="e">${l.pack == null ? "?" : eur(l.pack)}</span></div>`).join("")}
-  <p style="font-size:14px;color:var(--soft);margin-top:10px">Δεξιά είναι η τιμή όσων συσκευασιών χρειάζεται να αγοράσεις. Όλες μαζί κάνουν ${eur(f.till + f.home)}${f.home ? `, από τα οποία ${eur(f.home)} είναι λάδι, μπαχαρικά και άλλα που συνήθως υπάρχουν ήδη στο σπίτι` : ""}. Η μερίδα κοστίζει ${eur(f.per)}, αν μετρήσεις μόνο όσο μπαίνει στο φαγητό, γιατί ό,τι περισσεύει από τις συσκευασίες μένει για άλλη φορά. Αλάτι και πιπέρι δεν υπολογίζονται.${f.unknown.length ? " Χωρίς τιμή: " + esc(f.unknown.join(", ")) + "." : ""}</p>
+  <h3>Υλικά</h3>${f.L.map(l => `<div class="ing"><span class="q">${l.q ? esc(qty(l.q, l.unit)) : ""}</span><span><strong>${esc(l.name)}</strong>${l.p?.flag === "have" ? `<small>Το έχετε ήδη, δεν μπαίνει στα ψώνια</small>` : l.p ? `<small>${l.p.flag === "kg" ? "Χύμα" : `${l.n > 1 ? l.n + " × " : ""}${esc(qty(l.p.pack, l.p.unit))}`}, μπαίνουν ${eur(l.cost)}${l.p.flag === "pantry" ? ". Συνήθως υπάρχει στο σπίτι" : ""}</small>` : ""}<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.shelf)}</a></span><span class="e">${l.p?.flag === "have" ? "" : l.pack == null ? "?" : eur(l.pack)}</span></div>`).join("")}
+  <p style="font-size:14px;color:var(--soft);margin-top:10px">Δεξιά είναι η τιμή όσων συσκευασιών χρειάζεται να αγοράσεις. Όλες μαζί κάνουν ${eur(f.till + f.home)}${f.home ? `, από τα οποία ${eur(f.home)} είναι μπαχαρικά και άλλα που συνήθως υπάρχουν ήδη στο σπίτι` : ""}. Η μερίδα κοστίζει ${eur(f.per)}, αν μετρήσεις μόνο όσο μπαίνει στο φαγητό, γιατί ό,τι περισσεύει από τις συσκευασίες μένει για άλλη φορά. Αλάτι και πιπέρι δεν υπολογίζονται.${f.unknown.length ? " Χωρίς τιμή: " + esc(f.unknown.join(", ")) + "." : ""}</p>
   <h3>Πώς γίνεται</h3><ol class="steps">${r.steps.map((s, i) => `<li><button data-a="step" data-i="${i}" aria-pressed="${v.done.has(i)}">${esc(s)}</button></li>`).join("")}</ol>
   ${r.tip ? `<p class="note">${esc(r.tip)}</p>` : ""}</div>`);
 }
