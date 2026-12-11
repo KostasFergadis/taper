@@ -176,7 +176,7 @@ window.STARTER = { from: "2026-12-10", to: "2026-12-16", cooks: Object.fromEntri
     bs_gigantes: ["Γίγαντες Μπάρμπα Στάθη", "Φασόλια Γίγαντες ΜΠΑΡΜΠΑ ΣΤΑΘΗΣ Ας Μαγειρέψουμε 750g", "g", 750, 7.48, [107, 7.7, 16, 5.2], L + "fasolia-gigades-barba-stathis-as-mageirepsoume-750gr-1604112/"],
     pizzaspecial: ["Πίτσα Χρυσή Ζύμη Special", "Πίτσα ΧΡΥΣΗ ΖΥΜΗ Special 2x430g", "τεμ", 2, 9.34, [1049, 46, 123, 9.5], Z + "pitses-katepsygmenes/pitsa-hrusi-zumi-special-2x430gr-1589732/"],
     pizzabbq: ["Πίτσα Χρυσή Ζύμη BBQ", "ΧΡΥΣΗ ΖΥΜΗ Πίτσα BBQ, 2 τεμ. Δεν είναι στο e-shop, η τιμή είναι κατά προσέγγιση", "τεμ", 2, 9.34, [1049, 46, 123, 9.5], ""],
-    springrolls: ["Spring rolls λαχανικών", "Spring Rolls NIKOLOPOULOU Noon Λαχανικών 8τεμ 360g", "τεμ", 8, 4.15, [62, 1.5, 10.3, 0.9], G + "katepsygmena-geymata-diethnous-koyzinas/spring-rolls-nikolopoulou-noon-pandaisia-lahanikon-vegan-8tem-360g-1667939/"],
+    springrolls: ["Spring rolls Cardinal", "Spring Rolls CARDINAL 60τεμ 900g", "τεμ", 60, 3.85, [25, 0.7, 4.5, 0.3], G + "katepsygmena-geymata-diethnous-koyzinas/spring-rolls-cardinal-60tem-900gr-1530821/"],
     kaseropita: ["Κασερόπιτα Baker Master", "Χωριάτικη Κασερόπιτα BAKER MASTER 880g", "g", 880, 5.95, [316, 10.8, 18.3, 0.9], Z + "pites-almyres-katepsygmenes/horiatiki-kaseropita-baker-master-me-kaseri-pop-mutilinis-880gr-1480302/"],
   };
   for (const [id, p] of Object.entries(raw)) PRODUCTS[id] = { id, name: p[0], shelf: p[1], aisle: "frozen", unit: p[2], pack: p[3], price: p[4], nut: p[5], url: p[6] ? "https://www.sklavenitis.gr/katigories/" + p[6] : "https://www.sklavenitis.gr/apotelesmata-anazitisis/?q=" + encodeURIComponent("χρυση ζυμη πιτσα"), flag: "", ready: true };
@@ -203,9 +203,9 @@ window.STARTER = { from: "2026-12-10", to: "2026-12-16", cooks: Object.fromEntri
     { id: "pitses-xrysi-zymi", name: "Πίτσες Χρυσή Ζύμη, μία Special και μία BBQ", short: "Πίτσες Special και BBQ", slot: "light", art: "pizza", prep: 2, cook: 8, diff: 1, serv: 2, keep: 1, ing: { pizzaspecial: 1, pizzabbq: 1 },
       steps: ["Άναψε τον φούρνο στους 220°C.", "Βγάλε τις πίτσες από την κατάψυξη και αφαίρεσε τη μεμβράνη.", "Βάλ' τες στη σχάρα μαζί με τη λαδόκολλα, στη χαμηλή θέση.", "Ψήσε περίπου 7 λεπτά. Αν δεν χωράνε μαζί, ψήσε τη μία μετά την άλλη."],
       tip: "Κάθε κουτί έχει δύο πίτσες, οπότε μένει μία από κάθε είδος για την επόμενη φορά. Η BBQ δεν είναι στο e-shop, πάτα την τιμή της στη λίστα για να τη διορθώσεις." },
-    { id: "spring-rolls", name: "Spring rolls φούρνου", short: "Spring rolls", slot: "snack", kind: "Έξτρα", art: "wrap", prep: 2, cook: 15, diff: 1, serv: 2, keep: 1, ing: { springrolls: 8, oil: 10, soy: 20 },
-      steps: ["Άναψε τον φούρνο στους 220°C.", "Άλειψε τα spring rolls με λίγο λάδι, όπως είναι από την κατάψυξη.", "Βάλ' τα σε λαδόκολλα με απόσταση μεταξύ τους και ψήσε 13 με 15 λεπτά. Γύρισέ τα στη μέση.", "Σέρβιρε με σάλτσα σόγιας."],
-      tip: "Στο air fryer θέλουν 8 με 10 λεπτά στους 200°C. Αν τα δικά σας είναι άλλης μάρκας, άλλαξε το υλικό από την Επεξεργασία." },
+    { id: "spring-rolls", name: "Spring rolls φούρνου", short: "Spring rolls", slot: "snack", kind: "Έξτρα", art: "wrap", prep: 2, cook: 15, diff: 1, serv: 2, keep: 1, ing: { springrolls: 20, oil: 10, soy: 20 },
+      steps: ["Άναψε τον φούρνο στους 200°C, στον αέρα.", "Βγάλε 20 spring rolls, 10 για τον καθένα, και άλειψέ τα με λίγο λάδι όπως είναι από την κατάψυξη.", "Βάλ' τα σε λαδόκολλα με απόσταση μεταξύ τους και ψήσε 15 με 18 λεπτά, μέχρι να γίνουν τραγανά. Γύρισέ τα στη μέση.", "Σέρβιρε με σάλτσα σόγιας."],
+      tip: "Η συσκευασία γράφει μόνο τηγάνισμα. Είναι ήδη προτηγανισμένα, οπότε στον φούρνο τραγανίζουν χωρίς επιπλέον λάδι. Το κουτί των 60 φτάνει για τρεις φορές." },
     { id: "kaseropita", name: "Κασερόπιτα Baker Master", short: "Κασερό­πιτα", slot: "snack", kind: "Πρωινό", art: "pie", prep: 2, cook: 50, diff: 1, serv: 6, keep: 3, ing: { kaseropita: 880 },
       steps: ["Άναψε τον φούρνο στους 180°C.", "Βγάλε την πίτα από την κατάψυξη και αφαίρεσε το καπάκι. Μην την ξεπαγώσεις.", "Βάλ' τη μαζί με το χάρτινο ταψάκι στη μεσαία θέση του φούρνου, χωρίς το καπάκι.", "Ψήσε περίπου 50 λεπτά.", "Άφησέ τη 10 με 15 λεπτά να κρυώσει και κόψε 6 κομμάτια."],
       tip: "Το καπάκι δεν μπαίνει ποτέ στον φούρνο, μπορεί να πάρει φωτιά. Τα κομμάτια ζεσταίνονται 5 λεπτά στον φούρνο ή στην τοστιέρα." },
