@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const num = (v, d = 0) => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) && n >= 0 ? n : d; };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const eur = v => v.toLocaleString("el-GR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+const eur = v => v.toLocaleString("el-GR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "\u00a0€";
 const dec = v => v.toLocaleString("el-GR", { maximumFractionDigits: v < 10 ? 1 : 0 });
 const fold = s => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/ς/g, "σ");
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -90,16 +90,16 @@ const line = (i, k) => { // ένα υλικό, για k φορές τη συντ
 const packs = (p, q) => p.flag === "kg" ? Math.ceil(q / 100 - 1e-6) / 10 : Math.ceil(q / p.pack - 1e-6);
 function info(r, serv = r.serv) {
   const k = serv / r.serv, L = r.ing.map(i => line(i, k)), n = [0, 0, 0, 0];
-  let cost = 0, till = 0, unknown = [];
+  let cost = 0, till = 0, home = 0, unknown = [];
   for (const l of L) {
     if (l.cost == null) unknown.push(l.name); else cost += l.cost;
-    if (l.p) { const f = l.unit === "g" || l.unit === "ml" ? l.q / 100 : l.q; l.p.nut.forEach((v, j) => n[j] += v * f); if (l.p.flag !== "pantry") till += packs(l.p, l.q) * price(l.p); }
-    else if (l.cost != null) till += l.cost;
+    if (l.p) { const f = l.unit === "g" || l.unit === "ml" ? l.q / 100 : l.q; l.p.nut.forEach((v, j) => n[j] += v * f); l.n = packs(l.p, l.q); l.pack = l.n * price(l.p); if (l.p.flag === "pantry") home += l.pack; else till += l.pack; }
+    else if (l.cost != null) { l.pack = l.cost; till += l.cost; }
   }
-  return { L, cost, till, unknown, per: cost / serv, n: n.map(v => v / serv), noNut: L.filter(l => !l.p).map(l => l.name) };
+  return { L, cost, till, home, unknown, per: cost / serv, n: n.map(v => v / serv), noNut: L.filter(l => !l.p).map(l => l.name) };
 }
 const DIFF = ["", "Εύκολο", "Μέτριο", "Θέλει χρόνο"];
-const qty = (q, u) => (u === "g" && q >= 1000 ? dec(q / 1000) + " kg" : u === "τεμ" ? (q % 1 === .5 ? (q > 1 ? Math.floor(q) : "") + "½" : dec(q)) + " τεμ." : dec(q) + " " + u);
+const qty = (q, u) => ((u === "g" || u === "ml") && q >= 1000 ? (q / 1000).toLocaleString("el-GR", { maximumFractionDigits: 2 }) + (u === "g" ? " kg" : " lt") : u === "τεμ" ? (q % 1 === .5 ? (q > 1 ? Math.floor(q) : "") + "½" : dec(q)) + " τεμ." : dec(q) + " " + u);
 let off = 0;
 const start = () => { const t = today(); return plus(t, -((wd(t) - set().shopDay + 7) % 7) + off * 7); };
 const cooksOf = slot => Object.entries(st.cooks).map(([id, c]) => ({ ...c, id })).filter(c => c.slot === slot && /^\d{4}-\d\d-\d\d$/.test(c.date) && rec(c.r)).sort((a, b) => a.date < b.date ? -1 : 1);
@@ -275,12 +275,12 @@ function showRecipe() {
   if (c) v.serv = c.serv;
   const f = info(r, v.serv), ppl = set().people, days = v.serv / ppl, keep = Math.max(1, r.keep);
   sheet(`<div class="hero" style="${col(r)}"><div class="bar"><button class="b" style="background:#fff;color:#2c1338" data-a="edit">Επεξεργασία</button>${X}</div>${art(r)}<h2>${esc(r.name)}</h2></div><div class="body">
-  <div class="facts"><div><b>${num(r.prep)}'</b>προετοιμασία</div><div><b>${num(r.cook)}'</b>μαγείρεμα</div><div><b>${DIFF[r.diff] || ""}</b>δυσκολία</div><div><b>${eur(f.cost)}</b>όλο το φαγητό</div><div><b>${eur(f.per)}</b>η μερίδα</div><div><b>${pl(keep, "μέρα", "μέρες")}</b>${keep > 1 ? "στο ψυγείο" : "φάε το αμέσως"}</div></div>
+  <div class="facts"><div><b>${num(r.prep)}'</b>προετοιμασία</div><div><b>${num(r.cook)}'</b>μαγείρεμα</div><div><b>${DIFF[r.diff] || ""}</b>δυσκολία</div><div><b>${eur(f.till + f.home)}</b>ψώνια, ολόκληρες συσκευασίες</div><div><b>${eur(f.per)}</b>η μερίδα, όσο μπαίνει</div><div><b>${pl(keep, "μέρα", "μέρες")}</b>${keep > 1 ? "στο ψυγείο" : "φάε το αμέσως"}</div></div>
   <div class="portion"><p><b>${pl(v.serv, "μερίδα", "μερίδες")}</b><br>${days < 1 ? `Δεν φτάνει για ${ppl} άτομα` : `Για ${pl(ppl, "άτομο", "άτομα")}, ${pl(Math.floor(days), "μέρα", "μέρες")}${days > keep ? `. Κρατάει ${keep}, κατάψυξε ό,τι μείνει` : ""}`}</p><div class="step"><button data-a="serv" data-v="-1" aria-label="Λιγότερες μερίδες">−</button><output>${v.serv}</output><button data-a="serv" data-v="1" aria-label="Περισσότερες μερίδες">+</button></div></div>
   ${c ? `<div class="acts"><button class="b" data-a="swap">Άλλαξε φαγητό</button><button class="b" data-a="plan">Άλλαξε μέρα</button><button class="b d" data-a="unplan">Βγάλ' το</button></div>` : `<div class="acts"><button class="b p w" data-a="plan">Βάλε το στο πλάνο</button></div>`}
   <h3>Κάθε μερίδα έχει περίπου</h3><div class="facts" style="grid-template-columns:repeat(4,minmax(0,1fr))"><div><b>${Math.round(f.n[1])} g</b>πρωτεΐνη</div><div><b>${Math.round(f.n[2])} g</b>υδατάνθρ.</div><div><b>${Math.round(f.n[3])} g</b>ίνες</div><div><b>${Math.round(f.n[0])}</b>kcal</div></div>${f.noNut.length ? `<p style="font-size:14px;color:var(--soft);margin-top:8px">Χωρίς να μετράνε: ${esc(f.noNut.join(", "))}.</p>` : ""}
-  <h3>Υλικά</h3>${f.L.map(l => `<div class="ing"><span class="q">${l.q ? esc(qty(l.q, l.unit)) : ""}</span><span><strong>${esc(l.name)}</strong><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.shelf)}</a></span><span class="e">${l.cost == null ? "?" : eur(l.cost)}</span></div>`).join("")}
-  <p style="font-size:14px;color:var(--soft);margin-top:10px">Το κόστος μετράει όση ποσότητα μπαίνει στο φαγητό. Αν αγοράσεις ολόκληρες συσκευασίες, χωρίς τα του ντουλαπιού, θα πληρώσεις ${eur(f.till)}. Αλάτι και πιπέρι δεν υπολογίζονται.${f.unknown.length ? " Χωρίς τιμή: " + esc(f.unknown.join(", ")) + "." : ""}</p>
+  <h3>Υλικά</h3>${f.L.map(l => `<div class="ing"><span class="q">${l.q ? esc(qty(l.q, l.unit)) : ""}</span><span><strong>${esc(l.name)}</strong>${l.p ? `<small>${l.p.flag === "kg" ? "Χύμα" : `${l.n > 1 ? l.n + " × " : ""}${esc(qty(l.p.pack, l.p.unit))}`}, μπαίνουν ${eur(l.cost)}${l.p.flag === "pantry" ? ". Συνήθως υπάρχει στο σπίτι" : ""}</small>` : ""}<a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.shelf)}</a></span><span class="e">${l.pack == null ? "?" : eur(l.pack)}</span></div>`).join("")}
+  <p style="font-size:14px;color:var(--soft);margin-top:10px">Δεξιά είναι η τιμή όσων συσκευασιών χρειάζεται να αγοράσεις. Όλες μαζί κάνουν ${eur(f.till + f.home)}${f.home ? `, από τα οποία ${eur(f.home)} είναι λάδι, μπαχαρικά και άλλα που συνήθως υπάρχουν ήδη στο σπίτι` : ""}. Η μερίδα κοστίζει ${eur(f.per)}, αν μετρήσεις μόνο όσο μπαίνει στο φαγητό, γιατί ό,τι περισσεύει από τις συσκευασίες μένει για άλλη φορά. Αλάτι και πιπέρι δεν υπολογίζονται.${f.unknown.length ? " Χωρίς τιμή: " + esc(f.unknown.join(", ")) + "." : ""}</p>
   <h3>Πώς γίνεται</h3><ol class="steps">${r.steps.map((s, i) => `<li><button data-a="step" data-i="${i}" aria-pressed="${v.done.has(i)}">${esc(s)}</button></li>`).join("")}</ol>
   ${r.tip ? `<p class="note">${esc(r.tip)}</p>` : ""}</div>`);
 }
